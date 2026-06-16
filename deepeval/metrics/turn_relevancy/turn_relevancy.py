@@ -1,6 +1,6 @@
 import asyncio
 import itertools
-from typing import Optional, Union, Dict, List
+from typing import Optional, Type, Union, Dict, List
 
 from deepeval.metrics import BaseConversationalMetric
 from deepeval.metrics.turn_relevancy.template import (
@@ -15,6 +15,7 @@ from deepeval.metrics.utils import (
     convert_turn_to_dict,
     a_generate_with_schema_and_extract,
     generate_with_schema_and_extract,
+    verdict_from_json,
 )
 from deepeval.models import DeepEvalBaseLLM
 from deepeval.metrics.indicator import metric_progress_indicator
@@ -38,8 +39,12 @@ class TurnRelevancyMetric(BaseConversationalMetric):
         strict_mode: bool = False,
         verbose_mode: bool = False,
         window_size: int = 10,
+        evaluation_template: Type[
+            TurnRelevancyTemplate
+        ] = TurnRelevancyTemplate,
     ):
         self.threshold = 1 if strict_mode else threshold
+        self.evaluation_template = evaluation_template
         self.model, self.using_native_model = initialize_model(model)
         self.evaluation_model = self.model.get_model_name()
         self.include_reason = include_reason
@@ -172,7 +177,7 @@ class TurnRelevancyMetric(BaseConversationalMetric):
                     {"message number": f"{index+1}", "reason": verdict.reason}
                 )
 
-        prompt = TurnRelevancyTemplate.generate_reason(
+        prompt = self.evaluation_template.generate_reason(
             score=self.score, irrelevancies=irrelevancies
         )
 
@@ -199,7 +204,7 @@ class TurnRelevancyMetric(BaseConversationalMetric):
                     {"message number": f"{index+1}", "reason": verdict.reason}
                 )
 
-        prompt = TurnRelevancyTemplate.generate_reason(
+        prompt = self.evaluation_template.generate_reason(
             score=self.score, irrelevancies=irrelevancies
         )
 
@@ -214,7 +219,7 @@ class TurnRelevancyMetric(BaseConversationalMetric):
     async def _a_generate_verdict(
         self, turns_sliding_window: List[Turn]
     ) -> TurnRelevancyVerdict:
-        prompt = TurnRelevancyTemplate.generate_verdicts(
+        prompt = self.evaluation_template.generate_verdicts(
             sliding_window=[
                 convert_turn_to_dict(turn) for turn in turns_sliding_window
             ]
@@ -225,13 +230,15 @@ class TurnRelevancyMetric(BaseConversationalMetric):
             prompt=prompt,
             schema_cls=TurnRelevancyVerdict,
             extract_schema=lambda s: s,
-            extract_json=lambda data: TurnRelevancyVerdict(**data),
+            extract_json=lambda data: verdict_from_json(
+                data, TurnRelevancyVerdict
+            ),
         )
 
     def _generate_verdict(
         self, turns_sliding_window: List[Turn]
     ) -> TurnRelevancyVerdict:
-        prompt = TurnRelevancyTemplate.generate_verdicts(
+        prompt = self.evaluation_template.generate_verdicts(
             sliding_window=[
                 convert_turn_to_dict(turn) for turn in turns_sliding_window
             ]
@@ -242,7 +249,9 @@ class TurnRelevancyMetric(BaseConversationalMetric):
             prompt=prompt,
             schema_cls=TurnRelevancyVerdict,
             extract_schema=lambda s: s,
-            extract_json=lambda data: TurnRelevancyVerdict(**data),
+            extract_json=lambda data: verdict_from_json(
+                data, TurnRelevancyVerdict
+            ),
         )
 
     def _calculate_score(self) -> float:
